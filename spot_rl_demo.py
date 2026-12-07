@@ -52,8 +52,8 @@ def main():
             plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
                       save_path="scan.png")
 
-            # input("Press Enter to start policy...")
-            # spot.start_command_stream(command_generator, timeing_policy)
+            input("Press Enter to start policy...")
+            spot.start_command_stream(command_generator, timeing_policy)
 
             input("Press Enter to stop...")
 
