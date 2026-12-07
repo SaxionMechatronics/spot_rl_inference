@@ -18,12 +18,15 @@ from orbit.orbit_constants import ordered_joint_names_orbit
 from spot.constants import DEFAULT_K_Q_P, DEFAULT_K_QD_P, ordered_joint_names_bosdyn
 from utils.dict_tools import dict_to_list, find_ordering, reorder
 
+
 @dataclass
 class OnnxControllerContext:
     """data class to hold runtime data needed by the controller"""
 
     event = Event()
     latest_state = None
+    obstacles_odom = None
+    odom_tform_world = None
     count = 0
 
 
@@ -109,7 +112,8 @@ class OnnxCommandGenerator:
         orbit_to_spot = find_ordering(ordered_joint_names_orbit, ordered_joint_names_bosdyn)
         reordered_output = reorder(shifted_output, orbit_to_spot)
         if self.verbose:
-            joint_cmds = dict(zip(ordered_joint_names_bosdyn, [f"{v:+.4f}" for v in reordered_output]))
+            joint_cmds = dict(zip(ordered_joint_names_bosdyn, [
+                              f"{v:+.4f}" for v in reordered_output]))
             print(f"[DEBUG] joint pos cmd (spot order): {joint_cmds}")
             print(f"[DEBUG] ramp scale: {test_scale:.2f}, step: {self._count}")
             print("---")

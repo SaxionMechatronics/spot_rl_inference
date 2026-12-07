@@ -3,7 +3,7 @@
 import argparse
 import sys
 from pathlib import Path
-
+from visualize_scan import plot_scan
 import bosdyn.client.util
 import orbit.orbit_configuration
 from orbit.onnx_command_generator import (
@@ -14,6 +14,7 @@ from orbit.onnx_command_generator import (
 from spot.mock_spot import MockSpot
 from spot.spot import Spot
 from utils.event_divider import EventDivider
+
 
 def main():
     """Command line interface. change that is ok"""
@@ -47,9 +48,12 @@ def main():
             spot.power_on()
             spot.stand(0.0)
             spot.start_state_stream(state_handler)
+            context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
+            plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
+                      save_path="scan.png")
 
-            input("Press Enter to start policy...")
-            spot.start_command_stream(command_generator, timeing_policy)
+            # input("Press Enter to start policy...")
+            # spot.start_command_stream(command_generator, timeing_policy)
 
             input("Press Enter to stop...")
 
