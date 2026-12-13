@@ -58,12 +58,41 @@ def print_observations(observations: List[float]):
     print("last_action", observations[33:45])
 
 
+def check_switch_compatible(config: OrbitConfig, land_config: OrbitConfig):
+    """raise if the landing policy cannot take over from the main policy mid-stream
+
+    gains are only sent with the first command of the stream, and actions are mapped to joint targets
+    with one scale and offset, so both policies must have been trained with the same values
+    """
+    mismatched = [
+        name
+        for name in ("kp", "kd", "default_joints", "action_scale")
+        if getattr(config, name) != getattr(land_config, name)
+    ]
+    if mismatched:
+        raise ValueError(
+            "landing policy was trained with different "
+            + ", ".join(mismatched)
+            + " than the main policy; it cannot take over mid-stream"
+        )
+
+
 class OnnxCommandGenerator:
     """class to be used as generator for spots command stream that executes
-    an onnx model and converts the output to a spot command"""
+    an onnx model and converts the output to a spot command
+
+    optionally holds a second (landing) policy: request_land() hands control to it from the next command on.
+    the switch keeps the command stream, gains, start-up ramp and last action, so the landing policy's first
+    observation holds the main policy's last action, as in training"""
 
     def __init__(
-        self, context: OnnxControllerContext, config: OrbitConfig, policy_file_name: os.PathLike, verbose: bool
+        self,
+        context: OnnxControllerContext,
+        config: OrbitConfig,
+        policy_file_name: os.PathLike,
+        verbose: bool,
+        land_policy_file_name: os.PathLike = None,
+        land_config: OrbitConfig = None,
     ):
         self._context = context
         self._config = config
@@ -73,6 +102,28 @@ class OnnxCommandGenerator:
         self._init_pos = None
         self._init_load = None
         self.verbose = verbose
+
+        self._land_session = None
+        if land_policy_file_name is not None:
+            check_switch_compatible(config, land_config)
+            self._land_session = ort.InferenceSession(land_policy_file_name)
+        self._landing = False
+
+    @property
+    def can_land(self) -> bool:
+        """whether a landing policy is loaded"""
+        return self._land_session is not None
+
+    @property
+    def landing(self) -> bool:
+        """whether the landing policy is in control"""
+        return self._landing
+
+    def request_land(self):
+        """hand control to the landing policy from the next command on"""
+        if self._land_session is None:
+            raise RuntimeError("no landing policy loaded")
+        self._landing = True
 
     def __call__(self):
         """makes class a callable and computes model output for latest controller context
@@ -91,8 +142,9 @@ class OnnxCommandGenerator:
             print_observations(input_list)
 
         # execute model from onnx file
+        session = self._land_session if self._landing else self._inference_session
         input = [np.array(input_list).astype("float32")]
-        output = self._inference_session.run(None, {"obs": input})[0].tolist()[0]
+        output = session.run(None, {"obs": input})[0].tolist()[0]
         if self.verbose:
             print("[DEBUG] raw policy output:", [f"{v:+.4f}" for v in output])
 

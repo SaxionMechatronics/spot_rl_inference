@@ -9,7 +9,7 @@ BOSDYN_CLIENT_USERNAME="user"
 BOSDYN_CLIENT_PASSWORD="PutYourPasswordHere"
 
 [tasks]
-doyourthing = "python spot_rl_demo.py 192.168.50.3 --policy_file_path ./models -v"
+doyourthing = "python spot_rl_demo.py 192.168.50.3 --policy_file_path ./models --land_policy_file_path ./models/land -v"
 
 [dependencies]
 spatialmath-python = ">=1.1.15,<2"

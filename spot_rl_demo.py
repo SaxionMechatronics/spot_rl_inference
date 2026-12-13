@@ -15,12 +15,19 @@ from spot.mock_spot import MockSpot
 from spot.spot import Spot
 from utils.event_divider import EventDivider
 
+
 def main():
     """Command line interface. change that is ok"""
     parser = argparse.ArgumentParser()
     bosdyn.client.util.add_base_arguments(parser)
     parser.add_argument("--policy_file_path", type=Path)
     parser.add_argument("-m", "--mock", action="store_true")
+    parser.add_argument(
+        "--land_policy_file_path",
+        type=Path,
+        default=None,
+        help="directory with the landing policy.onnx and env_cfg.json; enables landing from the handstand",
+    )
     options = parser.parse_args()
 
     conf_file = options.policy_file_path / "env_cfg.json"
@@ -32,7 +39,14 @@ def main():
 
     state_handler = StateHandler(context)
     print(options.verbose)
-    command_generator = OnnxCommandGenerator(context, config, policy_file, options.verbose)
+    land_policy_file, land_config = None, None
+    if options.land_policy_file_path is not None:
+        land_config = orbit.orbit_configuration.load_configuration(options.land_policy_file_path / "env_cfg.json")
+        land_policy_file = options.land_policy_file_path / "policy.onnx"
+
+    command_generator = OnnxCommandGenerator(
+        context, config, policy_file, options.verbose, land_policy_file_name=land_policy_file, land_config=land_config
+    )
 
     # 333 Hz state update / 6 => ~56 Hz control updates
     timeing_policy = EventDivider(context.event, 6)
@@ -48,10 +62,25 @@ def main():
             spot.stand(0.0)
             spot.start_state_stream(state_handler)
 
-            input("Press Enter to start policy...")
+            if not command_generator.can_land:
+                input("Press Enter to start policy...")
+                spot.start_command_stream(command_generator, timeing_policy)
+                input("Press Enter to stop...")
+                return True
+
+            input("Press Enter to start the handstand...")
             spot.start_command_stream(command_generator, timeing_policy)
 
-            input("Press Enter to stop...")
+            input("Press Enter to land...")
+            command_generator.request_land()
+            print("landing policy in control")
+
+            # hand over from joint control to spot's own stand
+            input("Press Enter to stand (once the robot has landed)...")
+            spot.stop_command_stream(power_off=False)
+            spot.stand(0.0)
+            input("Press Enter to sit and power off...")
+            return True
 
         except KeyboardInterrupt:
             print("killed with ctrl-c")

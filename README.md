@@ -70,6 +70,22 @@ pixi run doyourthing
 
 This connects to Spot, loads the policy from `./models`, and begins streaming commands.
 
+### Run sequence
+
+`doyourthing` loads the handstand policy from `./models` and the landing policy from `./models/land`. Spot powers on
+and stands, then each step waits for **Enter**:
+
+1. Start the handstand policy.
+2. Land: the landing policy takes over from the next command on. Make sure the robot is balancing in the handstand
+   first.
+3. Stand: once the robot has landed, the policy stream stops and Spot's own stand command takes over.
+4. Sit and power off.
+
+Ctrl-C at any point stops the stream, sits the robot and powers it off. The landing policy takes over within the same
+command stream, so it must use the same gains, default joint positions and action scale as the handstand policy; the
+runtime refuses to start otherwise. Without `--land_policy_file_path`, the demo runs the handstand policy alone as
+before: Enter starts it, Enter stops it.
+
 ## Contact
 
 Kousheek Chakraborty - kousheekc@gmail.com

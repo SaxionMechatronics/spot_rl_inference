@@ -30,6 +30,7 @@ class Spot:
         """
 
         self._started_streaming = False
+        self._power_off_after_stream = True
         self._activate_thread_stopping = False
         self._command_stream_stopping = False
         self._state_stream_stopping = False
@@ -127,8 +128,14 @@ class Spot:
         self._command_thread = Thread(target=self._run_command_stream, args=[command_policy, timing_policy])
         self._command_thread.start()
 
-    def stop_command_stream(self):
-        """Stop sending joint commands robot will revert to bosdyns standing controller"""
+    def stop_command_stream(self, power_off: bool = True):
+        """Stop sending joint commands robot will revert to bosdyns standing controller
+
+        arguments
+        power_off -- safely power off (sit, then off) once the stream has ended; pass False to keep the robot
+                     powered, e.g. to hand over to a stand command
+        """
+        self._power_off_after_stream = power_off
         if self._command_thread is not None:
             self._command_stream_stopping = True
             self._command_thread.join()
@@ -174,6 +181,10 @@ class Spot:
 
             if self._activate_thread:
                 self._activate_thread.join()
+
+        if not self._power_off_after_stream:
+            self.robot.logger.info("Command stream ended, robot stays powered on.")
+            return
 
         # Power the robot off. By specifying "cut_immediately=False", a safe power off command
         # is issued to the robot. This will attempt to sit the robot before powering off.

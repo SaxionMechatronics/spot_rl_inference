@@ -77,7 +77,7 @@ class MockSpot:
             self._stateUpdates.stop()
             self._stateUpdates.join()
 
-    def stop_command_stream(self):
+    def stop_command_stream(self, power_off: bool = True):
         if self._command_thread is not None:
             self._command_stream_stopping = True
             self._command_thread.join()
