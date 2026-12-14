@@ -13,6 +13,7 @@ from orbit.onnx_command_generator import (
     StateHandler,
 )
 from spot.mock_spot import MockSpot
+from spot.obstacle_map import save_obstacles
 from spot.spot import Spot
 from utils.event_divider import EventDivider
 
@@ -42,7 +43,8 @@ def main():
     print(options.verbose)
     land_policy_file, land_config = None, None
     if options.land_policy_file_path is not None:
-        land_config = orbit.orbit_configuration.load_configuration(options.land_policy_file_path / "env_cfg.json")
+        land_config = orbit.orbit_configuration.load_configuration(
+            options.land_policy_file_path / "env_cfg.json")
         land_policy_file = options.land_policy_file_path / "policy.onnx"
 
     command_generator = OnnxCommandGenerator(
@@ -68,7 +70,7 @@ def main():
             spot.power_on()
             spot.stand(0.0)
             spot.start_state_stream(on_state)
-            # context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
+            context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
             # plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
             #           save_path="scan.png")
 
@@ -103,6 +105,7 @@ def main():
             print("stop state stream")
             spot.stop_state_stream()
             odom_recorder.save("odom_log.csv")
+            save_obstacles("obstacles.csv", context.obstacles_odom, context.odom_tform_world)
             print("powering off")
             spot.power_off()
             print("all stopped")

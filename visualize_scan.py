@@ -11,13 +11,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Circle
 
+from spot.obstacle_map import to_world
 from spot.spot import Spot
-
-
-def to_world(odom_tform_world, x, y):
-    """odom (x, y) arrays -> world (x, y) arrays"""
-    M = odom_tform_world.inverse().to_matrix()
-    return M[0, 0] * x + M[0, 1] * y + M[0, 3], M[1, 0] * x + M[1, 1] * y + M[1, 3]
 
 
 def plot_scan(obstacle_map, obstacles_odom, odom_tform_world, save_path=None, show=True):

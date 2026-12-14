@@ -7,6 +7,8 @@ frame and turns it into obstacles [x, y, radius]. The grid decoding functions
 visualizer example.
 """
 
+import os
+
 import numpy as np
 from bosdyn.api import local_grid_pb2
 from bosdyn.client.frame_helpers import ODOM_FRAME_NAME, get_a_tform_b
@@ -157,3 +159,35 @@ class ObstacleMap:
             r = np.max(np.hypot(x - cx, y - cy)) + res / np.sqrt(2.0)
             objects.append((cx, cy, r))
         return np.array(objects).reshape(-1, 3)
+
+
+def to_world(odom_tform_world, x, y):
+    """odom (x, y) arrays -> world (x, y) arrays"""
+    M = odom_tform_world.inverse().to_matrix()
+    return M[0, 0] * x + M[0, 1] * y + M[0, 3], M[1, 0] * x + M[1, 1] * y + M[1, 3]
+
+
+def save_obstacles(path: os.PathLike, obstacles_odom, odom_tform_world):
+    """write the scanned obstacles to a csv file, in both the odom and the world frame
+
+    the pose of the world frame in odom goes in a second file next to it
+    (<stem>_odom_tform_world.csv), so odom_log.csv can be put in the world frame too
+
+    arguments
+    obstacles_odom -- array (n, 3), rows [x, y, radius] in the odom frame
+    odom_tform_world -- SE3Pose of the world frame in odom
+    """
+    if obstacles_odom is None or odom_tform_world is None:
+        print("no obstacle scan to save")
+        return
+    obstacles_odom = np.asarray(obstacles_odom, dtype=float).reshape(-1, 3)
+    world_x, world_y = to_world(odom_tform_world, obstacles_odom[:, 0], obstacles_odom[:, 1])
+    rows = np.column_stack([obstacles_odom, world_x, world_y])
+    np.savetxt(path, rows, delimiter=",", comments="", fmt="%.6f",
+               header="odom_x,odom_y,radius,world_x,world_y")
+
+    root, _ = os.path.splitext(path)
+    p, q = odom_tform_world, odom_tform_world.rot
+    np.savetxt(f"{root}_odom_tform_world.csv", np.array([[p.x, p.y, p.z, q.w, q.x, q.y, q.z]]),
+               delimiter=",", comments="", fmt="%.6f", header="x,y,z,qw,qx,qy,qz")
+    print(f"saved {len(rows)} obstacles to {path}")
