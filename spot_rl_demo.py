@@ -8,6 +8,7 @@ import bosdyn.client.util
 import orbit.orbit_configuration
 from orbit.onnx_command_generator import (
     OnnxCommandGenerator,
+    OdomRecorder,
     OnnxControllerContext,
     StateHandler,
 )
@@ -48,6 +49,12 @@ def main():
         context, config, policy_file, options.verbose, land_policy_file_name=land_policy_file, land_config=land_config
     )
 
+    odom_recorder = OdomRecorder(command_generator)
+
+    def on_state(state):
+        state_handler(state)
+        odom_recorder(state)
+
     # 333 Hz state update / 6 => ~56 Hz control updates
     timeing_policy = EventDivider(context.event, 6)
 
@@ -60,18 +67,20 @@ def main():
         try:
             spot.power_on()
             spot.stand(0.0)
-            spot.start_state_stream(state_handler)
+            spot.start_state_stream(on_state)
             context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
             plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
                       save_path="scan.png")
 
             if not command_generator.can_land:
                 input("Press Enter to start policy...")
+                odom_recorder.recording = True
                 spot.start_command_stream(command_generator, timeing_policy)
                 input("Press Enter to stop...")
                 return True
 
             input("Press Enter to start the handstand...")
+            odom_recorder.recording = True
             spot.start_command_stream(command_generator, timeing_policy)
 
             input("Press Enter to land...")
@@ -93,6 +102,7 @@ def main():
             spot.stop_command_stream()
             print("stop state stream")
             spot.stop_state_stream()
+            odom_recorder.save("odom_log.csv")
             print("powering off")
             spot.power_off()
             print("all stopped")

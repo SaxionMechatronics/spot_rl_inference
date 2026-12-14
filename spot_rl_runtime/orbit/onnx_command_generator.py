@@ -47,6 +47,39 @@ class StateHandler:
         self._context.event.set()
 
 
+class OdomRecorder:
+    """Callback for the state stream that records the body pose while recording is True"""
+
+    def __init__(self, command_generator=None) -> None:
+        self.rows = []
+        self.recording = False
+        self._command_generator = command_generator
+
+    def __call__(self, state: RobotStateStreamResponse):
+        """record one sample of odom and vision body pose
+
+        arguments
+        state -- proto msg from spot containing most recent data on the robots state"""
+        if not self.recording:
+            return
+        ks = state.kinematic_state
+        p, q = ks.odom_tform_body.position, ks.odom_tform_body.rotation
+        v = ks.vision_tform_body.position
+        landing = self._command_generator.landing if self._command_generator is not None else False
+        self.rows.append((timestamp_to_sec(ks.acquisition_timestamp),
+                          p.x, p.y, p.z, q.w, q.x, q.y, q.z,
+                          v.x, v.y, v.z, int(landing)))
+
+    def save(self, path: os.PathLike):
+        """write the recorded samples to a csv file"""
+        if not self.rows:
+            print("no odometry recorded")
+            return
+        np.savetxt(path, np.array(self.rows), delimiter=",", comments="", fmt="%.6f",
+                   header="t,odom_x,odom_y,odom_z,qw,qx,qy,qz,vision_x,vision_y,vision_z,landing")
+        print(f"saved {len(self.rows)} odometry samples to {path}")
+
+
 def print_observations(observations: List[float]):
     """debug function to print out the observation data used as model input
 
