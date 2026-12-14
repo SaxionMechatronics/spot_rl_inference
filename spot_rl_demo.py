@@ -3,7 +3,7 @@
 import argparse
 import sys
 from pathlib import Path
-from visualize_scan import plot_scan
+# from visualize_scan import plot_scan
 import bosdyn.client.util
 import orbit.orbit_configuration
 from orbit.onnx_command_generator import (
@@ -68,9 +68,9 @@ def main():
             spot.power_on()
             spot.stand(0.0)
             spot.start_state_stream(on_state)
-            context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
-            plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
-                      save_path="scan.png")
+            # context.obstacles_odom, context.odom_tform_world = spot.get_obstacle_map()
+            # plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
+            #           save_path="scan.png")
 
             if not command_generator.can_land:
                 input("Press Enter to start policy...")
