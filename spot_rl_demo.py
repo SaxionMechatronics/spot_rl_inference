@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 # from visualize_scan import plot_scan
 import bosdyn.client.util
+import numpy as np
 import orbit.observations as ob
 import orbit.orbit_configuration
 from orbit.onnx_command_generator import (
@@ -24,7 +25,8 @@ def check_obstacles(command_generator, obstacles_odom):
     if not command_generator.needs_obstacles:
         return
     if obstacles_odom is None:
-        raise RuntimeError("this landing policy needs the obstacle scan; it must not start without one")
+        raise RuntimeError(
+            "this landing policy needs the obstacle scan; it must not start without one")
     for x, y, r in obstacles_odom:
         if r > ob.OBSTACLE_RADIUS + 0.05:
             print(f"WARNING: obstacle at odom ({x:+.2f}, {y:+.2f}) has radius {r:.2f} m; the landing policy "
@@ -42,6 +44,12 @@ def main():
         type=Path,
         default=None,
         help="directory with the landing policy.onnx and env_cfg.json; enables landing from the handstand",
+    )
+    parser.add_argument(
+        "--handstand_scan",
+        action="store_true",
+        help="scan the obstacles again from the handstand, right before landing (spot's obstacle_distance grid); "
+             "adds what it finds to the scan from before the handstand",
     )
     options = parser.parse_args()
 
@@ -78,6 +86,8 @@ def main():
     else:
         spot = Spot(options)
 
+    handstand_obstacles_odom = None
+
     with spot.lease_keep_alive():
         try:
             spot.power_on()
@@ -101,6 +111,13 @@ def main():
             spot.start_command_stream(command_generator, timeing_policy)
 
             input("Press Enter to land...")
+            if options.handstand_scan:
+                print("scanning obstacles from the handstand...")
+                handstand_obstacles_odom = spot.scan_obstacles_in_handstand()
+                if handstand_obstacles_odom is not None and len(handstand_obstacles_odom):
+                    context.obstacles_odom = np.vstack(
+                        [context.obstacles_odom, handstand_obstacles_odom])
+                    check_obstacles(command_generator, handstand_obstacles_odom)
             command_generator.request_land()
             if command_generator.needs_obstacles:
                 dx, dy = ob.get_obstacle_position(context.latest_state, context.obstacles_odom)
@@ -125,6 +142,9 @@ def main():
             spot.stop_state_stream()
             odom_recorder.save("odom_log.csv")
             save_obstacles("obstacles.csv", context.obstacles_odom, context.odom_tform_world)
+            if handstand_obstacles_odom is not None:
+                save_obstacles("obstacles_handstand.csv",
+                               handstand_obstacles_odom, context.odom_tform_world)
             print("powering off")
             spot.power_off()
             print("all stopped")

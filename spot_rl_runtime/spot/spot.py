@@ -301,6 +301,28 @@ class Spot:
             # Signal everything else to stop too
             self._activate_thread_stopping = True
 
+    def _collect_obstacle_grids(self, obstacle_map: ObstacleMap, scan_time: float, first_grid_timeout: float):
+        """poll obstacle_distance grids into obstacle_map: wait up to first_grid_timeout for the first one,
+        then keep adding for scan_time seconds. return True if at least one grid was added"""
+
+        def on_grids(responses):
+            for resp in responses:
+                if resp.status == 1 and resp.local_grid_type_name == "obstacle_distance":  # STATUS_OK
+                    obstacle_map.add(resp)
+
+        self.start_local_grid_stream(on_grids, grid_types=("obstacle_distance",))
+        try:
+            # wait for the first (fresh) grid, then scan_time more for the map to fill in
+            t_end = time.monotonic() + first_grid_timeout
+            while obstacle_map.grids_added == 0 and time.monotonic() < t_end:
+                time.sleep(0.05)
+            if obstacle_map.grids_added == 0:
+                return False
+            time.sleep(scan_time)
+        finally:
+            self.stop_local_grid_stream()
+        return True
+
     def get_obstacle_map(self, scan_time: float = 3.0):
         """Map the obstacles around spot from where it stands.
 
@@ -317,22 +339,8 @@ class Spot:
             odom_tform_world -- SE3Pose of the world frame in odom
         """
         obstacle_map = ObstacleMap()
-
-        def on_grids(responses):
-            for resp in responses:
-                if resp.status == 1 and resp.local_grid_type_name == "obstacle_distance":  # STATUS_OK
-                    obstacle_map.add(resp)
-
-        self.start_local_grid_stream(on_grids, grid_types=("obstacle_distance",))
-        try:
-            t_end = time.monotonic() + 5.0
-            while obstacle_map.grids_added == 0 and time.monotonic() < t_end:
-                time.sleep(0.05)
-            if obstacle_map.grids_added == 0:
-                raise RuntimeError("No obstacle_distance grid received from spot.")
-            time.sleep(scan_time)
-        finally:
-            self.stop_local_grid_stream()
+        if not self._collect_obstacle_grids(obstacle_map, scan_time, first_grid_timeout=5.0):
+            raise RuntimeError("No obstacle_distance grid received from spot.")
 
         obstacles_odom = obstacle_map.obstacles()
         self.last_obstacle_map = obstacle_map
@@ -349,3 +357,44 @@ class Spot:
         for x, y, r in obstacles_odom:
             print(f"  x={x:+.2f} y={y:+.2f} r={r:.2f}")
         return obstacles_odom, odom_tform_world
+
+    def scan_obstacles_in_handstand(self, scan_time: float = 1.0, first_grid_timeout: float = 1.0):
+        """Scan the obstacles again from the handstand, right before landing.
+
+        Uses spot's own obstacle_distance local grid, like get_obstacle_map, but only grids acquired
+        after this call started count: if spot's perception stops updating in the handstand, the
+        robot keeps returning the last grid from before it, and that must not pass as a new scan.
+        Never raises on a failed scan (the robot is balancing on its front legs): returns None instead
+        and the caller lands with the scan it already has. Takes at most first_grid_timeout + scan_time.
+
+        arguments
+        scan_time -- how long to collect grids once the first fresh one arrived (s)
+        first_grid_timeout -- give up if no fresh grid arrives within this time (s)
+
+        return obstacles_odom -- array (n, 3), rows [x, y, radius] in the odom frame, or None if no fresh
+                                 grid arrived
+        """
+        # grid acquisition times are in robot time: convert the start of the scan with the time sync
+        # (started in __init__) so grids from before the scan can be told apart
+        t_start = time.time()
+        robot_t_start = self.robot.time_sync.robot_timestamp_from_local_secs(t_start)
+        obstacle_map = ObstacleMap(min_acquisition_time=robot_t_start.seconds + robot_t_start.nanos * 1e-9)
+        self.last_handstand_obstacle_map = obstacle_map
+        try:
+            got_grids = self._collect_obstacle_grids(obstacle_map, scan_time, first_grid_timeout)
+        except bosdyn.client.Error as e:
+            # e.g. the local grid client cannot be created; failed polls are already logged by the poll thread
+            print(f"Handstand obstacle scan failed: {e}")
+            return None
+
+        print(f"Handstand obstacle scan: {obstacle_map.grids_added} fresh grids, {obstacle_map.grids_stale} stale "
+              f"grids skipped, {time.time() - t_start:.2f} s")
+        if not got_grids:
+            print("Handstand obstacle scan: no fresh obstacle_distance grid, spot's perception does not seem to "
+                  "update in the handstand")
+            return None
+        obstacles_odom = obstacle_map.obstacles()
+        print(f"Handstand obstacle scan: found {len(obstacles_odom)} obstacles (odom frame):")
+        for x, y, r in obstacles_odom:
+            print(f"  x={x:+.2f} y={y:+.2f} r={r:.2f}")
+        return obstacles_odom
