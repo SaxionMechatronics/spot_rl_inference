@@ -81,35 +81,25 @@ class ObstacleMap:
     which filters out one-off noise.
     """
 
-    def __init__(self, resolution: float = 0.05, size: float = 12.0, min_acquisition_time: float = None):
+    def __init__(self, resolution: float = 0.05, size: float = 12.0):
         """
         arguments
         resolution -- map cell size (m)
         size -- map width and height (m), centred on the first grid added
-        min_acquisition_time -- if set, skip grids acquired before this robot time (s); used in the
-                                handstand to ignore the last grid from before it, which the robot may
-                                keep returning if its perception stops updating
         """
         self.resolution = resolution
         self.n = int(round(size / resolution))
         self.hits = np.zeros((self.n, self.n), dtype=np.int32)  # [iy, ix]
         self.origin = None  # odom (x, y) of map cell (0, 0)'s corner
         self.grids_added = 0
-        self.grids_stale = 0  # skipped because older than min_acquisition_time
-        self.min_acquisition_time = min_acquisition_time
         self._last_time = None
 
     def add(self, local_grid_response: local_grid_pb2.LocalGridResponse) -> bool:
-        """add one obstacle_distance grid. returns False if skipped (duplicate, stale or undecodable)"""
+        """add one obstacle_distance grid. returns False if skipped (duplicate or undecodable)"""
         local_grid = local_grid_response.local_grid
         t = (local_grid.acquisition_time.seconds, local_grid.acquisition_time.nanos)
         if t == self._last_time:
             return False  # same grid returned twice, don't count it again
-        if self.min_acquisition_time is not None and t[0] + t[1] * 1e-9 < self.min_acquisition_time:
-            # remember it, so the same stale grid returned on every poll is only counted once
-            self._last_time = t
-            self.grids_stale += 1  # counts each distinct stale grid once
-            return False
         dist = unpack_grid(local_grid_response)
         if dist is None:
             return False

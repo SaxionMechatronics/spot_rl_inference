@@ -78,11 +78,6 @@ class MockSpot:
         """one obstacle behind and to the left of spot, which stands at the odom origin"""
         return np.array([[-0.4, 0.5, 0.3]]), SE3Pose.from_identity()
 
-    def scan_obstacles_in_handstand(self, scan_time: float = 1.0, first_grid_timeout: float = 1.0):
-        """one obstacle to the right of spot, as if seen by the side cameras from the handstand
-        (the real scan may also return None when no fresh grid arrives)"""
-        return np.array([[0.0, -0.9, 0.3]])
-
     def stop_state_stream(self):
         if self._stateUpdates is not None:
             self._stateUpdates.stop()
