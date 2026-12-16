@@ -72,8 +72,8 @@ This connects to Spot, loads the policy from `./models`, and begins streaming co
 
 ### Run sequence
 
-`doyourthing` loads the handstand policy from `./models` and the landing policy from `./models/land`. Spot powers on
-and stands, then each step waits for **Enter**:
+`doyourthing` loads the handstand policy from `./models` and the landing policy from `./models/land_obstacle`. Spot
+powers on, stands and scans for obstacles, then each step waits for **Enter**:
 
 1. Start the handstand policy.
 2. Land: the landing policy takes over from the next command on. Make sure the robot is balancing in the handstand
@@ -85,6 +85,21 @@ Ctrl-C at any point stops the stream, sits the robot and powers it off. The land
 command stream, so it must use the same gains, default joint positions and action scale as the handstand policy; the
 runtime refuses to start otherwise. Without `--land_policy_file_path`, the demo runs the handstand policy alone as
 before: Enter starts it, Enter stops it.
+
+### Landing policies
+
+| Directory | Inputs | Behaviour |
+|---|---|---|
+| `models/land_obstacle` | 47 | Avoids the nearest scanned obstacle. Lands behind-right when there is none. |
+| `models/land` | 45 | Ignores obstacles. Always lands behind-left. |
+
+The runtime picks the observation from the policy's input size. The obstacle policy gets the position of the obstacle
+nearest to the body, relative to the robot's heading, updated at every step from odometry. The scan itself is taken once,
+standing, before the handstand.
+
+It was trained with a single obstacle of 0.30 m radius, up to 0.30 m tall. The demo warns about larger ones in the
+scan. Only the nearest obstacle is passed on, so keep at least one side behind the robot clear. The policy only steers
+the landing: Spot also moves backwards by 0.6 to 0.8 m while kicking up into the handstand, so keep that area clear too.
 
 ## Contact
 

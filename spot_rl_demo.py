@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 # from visualize_scan import plot_scan
 import bosdyn.client.util
+import orbit.observations as ob
 import orbit.orbit_configuration
 from orbit.onnx_command_generator import (
     OnnxCommandGenerator,
@@ -16,6 +17,18 @@ from spot.mock_spot import MockSpot
 from spot.obstacle_map import save_obstacles
 from spot.spot import Spot
 from utils.event_divider import EventDivider
+
+
+def check_obstacles(command_generator, obstacles_odom):
+    """check the scan against what the obstacle landing policy was trained for; raises if there is no scan"""
+    if not command_generator.needs_obstacles:
+        return
+    if obstacles_odom is None:
+        raise RuntimeError("this landing policy needs the obstacle scan; it must not start without one")
+    for x, y, r in obstacles_odom:
+        if r > ob.OBSTACLE_RADIUS + 0.05:
+            print(f"WARNING: obstacle at odom ({x:+.2f}, {y:+.2f}) has radius {r:.2f} m; the landing policy "
+                  f"assumes {ob.OBSTACLE_RADIUS:.2f} m and may land on its edge")
 
 
 def main():
@@ -74,6 +87,8 @@ def main():
             # plot_scan(spot.last_obstacle_map, context.obstacles_odom, context.odom_tform_world,
             #           save_path="scan.png")
 
+            check_obstacles(command_generator, context.obstacles_odom)
+
             if not command_generator.can_land:
                 input("Press Enter to start policy...")
                 odom_recorder.recording = True
@@ -87,6 +102,10 @@ def main():
 
             input("Press Enter to land...")
             command_generator.request_land()
+            if command_generator.needs_obstacles:
+                dx, dy = ob.get_obstacle_position(context.latest_state, context.obstacles_odom)
+                print(f"nearest obstacle: {dx:+.2f} m forward, {dy:+.2f} m left"
+                      if (dx, dy) != ob.NO_OBSTACLE else "no obstacle in range")
             print("landing policy in control")
 
             # hand over from joint control to spot's own stand

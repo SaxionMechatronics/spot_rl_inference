@@ -92,6 +92,8 @@ def print_observations(observations: List[float]):
     print("joint_positions", observations[9:21])
     print("joint_velocity", observations[21:33])
     print("last_action", observations[33:45])
+    if len(observations) > 45:
+        print("obstacle", observations[45:47])
 
 
 def check_switch_compatible(config: OrbitConfig, land_config: OrbitConfig):
@@ -113,13 +115,22 @@ def check_switch_compatible(config: OrbitConfig, land_config: OrbitConfig):
         )
 
 
+def takes_obstacle(land_session: ort.InferenceSession) -> bool:
+    """whether the landing policy observes the obstacle position after the 45 common observations"""
+    n_inputs = land_session.get_inputs()[0].shape[1]
+    if n_inputs not in (45, 47):
+        raise ValueError(f"landing policy has {n_inputs} inputs; expected 45, or 47 with the obstacle position")
+    return n_inputs == 47
+
+
 class OnnxCommandGenerator:
     """class to be used as generator for spots command stream that executes
     an onnx model and converts the output to a spot command
 
     optionally holds a second (landing) policy: request_land() hands control to it from the next command on.
     the switch keeps the command stream, gains, start-up ramp and last action, so the landing policy's first
-    observation holds the main policy's last action, as in training"""
+    observation holds the main policy's last action, as in training. a landing policy with 47 inputs also gets the
+    position of the nearest obstacle in the context's obstacles_odom"""
 
     def __init__(
         self,
@@ -140,15 +151,22 @@ class OnnxCommandGenerator:
         self.verbose = verbose
 
         self._land_session = None
+        self._land_takes_obstacle = False
         if land_policy_file_name is not None:
             check_switch_compatible(config, land_config)
             self._land_session = ort.InferenceSession(land_policy_file_name)
+            self._land_takes_obstacle = takes_obstacle(self._land_session)
         self._landing = False
 
     @property
     def can_land(self) -> bool:
         """whether a landing policy is loaded"""
         return self._land_session is not None
+
+    @property
+    def needs_obstacles(self) -> bool:
+        """whether the landing policy needs the obstacle scan"""
+        return self._land_takes_obstacle
 
     @property
     def landing(self) -> bool:
@@ -173,12 +191,16 @@ class OnnxCommandGenerator:
             self._init_load = self._context.latest_state.joint_states.load
 
         # extract observation data from latest spot state data
-        input_list = self.collect_inputs(self._context.latest_state, self._config)
+        landing = self._landing  # read once, request_land() is called from another thread
+        state = self._context.latest_state
+        input_list = self.collect_inputs(state, self._config)
+        if landing and self._land_takes_obstacle:
+            input_list += ob.get_obstacle_position(state, self._context.obstacles_odom)
         if self.verbose:
             print_observations(input_list)
 
         # execute model from onnx file
-        session = self._land_session if self._landing else self._inference_session
+        session = self._land_session if landing else self._inference_session
         input = [np.array(input_list).astype("float32")]
         output = session.run(None, {"obs": input})[0].tolist()[0]
         if self.verbose:

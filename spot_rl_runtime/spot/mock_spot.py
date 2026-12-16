@@ -6,8 +6,10 @@ from contextlib import nullcontext
 from threading import Thread
 from typing import Any, Callable, List
 
+import numpy as np
 from bosdyn.api.robot_command_pb2 import JointControlStreamRequest
 from bosdyn.api.robot_state_pb2 import RobotStateStreamResponse
+from bosdyn.client.math_helpers import SE3Pose
 
 
 class RepeatedTimer(Thread):
@@ -71,6 +73,10 @@ class MockSpot:
 
     def stand(self, body_height: float):
         pass
+
+    def get_obstacle_map(self, scan_time: float = 3.0):
+        """one obstacle behind and to the left of spot, which stands at the odom origin"""
+        return np.array([[-0.4, 0.5, 0.3]]), SE3Pose.from_identity()
 
     def stop_state_stream(self):
         if self._stateUpdates is not None:

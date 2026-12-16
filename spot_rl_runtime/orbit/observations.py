@@ -1,13 +1,20 @@
 # Copyright (c) 2024 Boston Dynamics AI Institute LLC. All rights reserved.
 
+import math
 from operator import sub
 
+import numpy as np
 from bosdyn.api import robot_state_pb2
 from orbit.orbit_configuration import OrbitConfig
 from orbit.orbit_constants import ordered_joint_names_orbit
 from spatialmath import UnitQuaternion
 from spot.constants import ordered_joint_names_bosdyn
 from utils.dict_tools import dict_to_list, find_ordering, reorder
+
+# single-obstacle landing policy: values it was trained with
+OBSTACLE_RADIUS = 0.30
+OBSTACLE_MAX_DISTANCE = 2.8
+NO_OBSTACLE = (3.0, 0.0)
 
 
 def get_base_linear_velocity(state: robot_state_pb2.RobotStateStreamResponse):
@@ -98,3 +105,34 @@ def get_joint_velocity(state: robot_state_pb2.RobotStateStreamResponse):
     spot_to_orbit = find_ordering(ordered_joint_names_bosdyn, ordered_joint_names_orbit)
     vel = reorder(state.joint_states.velocity, spot_to_orbit)
     return vel
+
+
+def get_obstacle_position(state: robot_state_pb2.RobotStateStreamResponse, obstacles_odom):
+    """position of the nearest obstacle relative to spot, as observed by the obstacle landing policy
+
+    x is along spots heading and y to its left, both on the floor plane. the heading is the swing-twist yaw,
+    which unlike the euler yaw is well defined in the handstand (90 deg pitch)
+
+    arguments
+    state -- proto msg from spot containing data on the robots state
+    obstacles_odom -- array (n, 3), rows [x, y, radius] in the odom frame. the radius is not used: the policy
+                      assumes OBSTACLE_RADIUS
+
+    return [dx, dy] (m), or NO_OBSTACLE if there is no obstacle within OBSTACLE_MAX_DISTANCE
+    """
+    obstacles = np.asarray(obstacles_odom, dtype=float).reshape(-1, 3)
+    if len(obstacles) == 0:
+        return list(NO_OBSTACLE)
+
+    odom_t_base = state.kinematic_state.odom_tform_body
+    x = obstacles[:, 0] - odom_t_base.position.x
+    y = obstacles[:, 1] - odom_t_base.position.y
+    distance = np.hypot(x, y)
+    nearest = int(np.argmin(distance))
+    if distance[nearest] > OBSTACLE_MAX_DISTANCE:
+        return list(NO_OBSTACLE)
+
+    yaw = 2.0 * math.atan2(odom_t_base.rotation.z, odom_t_base.rotation.w)
+    c, s = math.cos(yaw), math.sin(yaw)
+    x, y = float(x[nearest]), float(y[nearest])
+    return [c * x + s * y, -s * x + c * y]
