@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass
 from operator import add, mul
 from threading import Event
-from typing import List
+from typing import List, NamedTuple
 
 import numpy as np
 import onnxruntime as ort
@@ -47,8 +47,41 @@ class StateHandler:
         self._context.event.set()
 
 
+class PolicyStep(NamedTuple):
+    """one policy step, for logging"""
+
+    step: int  # sent to spot as the user_command_key of the command
+    state_time: float  # acquisition time of the state the policy observed (s, robot clock)
+    inputs: List[float]  # exactly what went into the policy, 45 or 47 values
+    joint_command: List[float]  # joint targets sent to spot (rad), bosdyn order
+
+
+N_LOGGED_INPUTS = 47
+LOG_COLUMNS = (
+    ["t", "odom_x", "odom_y", "odom_z", "qw", "qx", "qy", "qz", "vision_x", "vision_y", "vision_z", "landing"]
+    # measured by spot at time t
+    + [f"pos_{name}" for name in ordered_joint_names_bosdyn]
+    + [f"load_{name}" for name in ordered_joint_names_bosdyn]
+    # last command spot had received at time t
+    + ["received_step", "received_t"]
+    # last policy step computed at time t
+    + ["step", "step_state_t"]
+    + [f"cmd_{name}" for name in ordered_joint_names_bosdyn]
+    + [f"in_{name}" for name in ("vx", "vy", "vz", "wx", "wy", "wz", "gx", "gy", "gz")]
+    + [f"in_pos_{name}" for name in ordered_joint_names_orbit]
+    + [f"in_vel_{name}" for name in ordered_joint_names_orbit]
+    + [f"in_action_{name}" for name in ordered_joint_names_orbit]
+    + ["in_obstacle_x", "in_obstacle_y"]
+)
+NO_STEP = [0, float("nan")] + [float("nan")] * (12 + N_LOGGED_INPUTS)
+
+
 class OdomRecorder:
-    """Callback for the state stream that records the body pose while recording is True"""
+    """Callback for the state stream that records one row of LOG_COLUMNS per state while recording is True:
+    body pose, measured joints, and the inputs and command of the latest policy step
+
+    values that do not exist are nan: the policy columns before the first step, and the obstacle inputs while the
+    policy in control does not take them"""
 
     def __init__(self, command_generator=None) -> None:
         self.rows = []
@@ -56,7 +89,7 @@ class OdomRecorder:
         self._command_generator = command_generator
 
     def __call__(self, state: RobotStateStreamResponse):
-        """record one sample of odom and vision body pose
+        """record one sample
 
         arguments
         state -- proto msg from spot containing most recent data on the robots state"""
@@ -66,9 +99,21 @@ class OdomRecorder:
         p, q = ks.odom_tform_body.position, ks.odom_tform_body.rotation
         v = ks.vision_tform_body.position
         landing = self._command_generator.landing if self._command_generator is not None else False
-        self.rows.append((timestamp_to_sec(ks.acquisition_timestamp),
+        joints, received = state.joint_states, state.last_command
+        self.rows.append([timestamp_to_sec(ks.acquisition_timestamp),
                           p.x, p.y, p.z, q.w, q.x, q.y, q.z,
-                          v.x, v.y, v.z, int(landing)))
+                          v.x, v.y, v.z, int(landing),
+                          *joints.position[:12], *joints.load[:12],
+                          received.user_command_key, timestamp_to_sec(received.received_timestamp),
+                          *self._policy_columns()])
+
+    def _policy_columns(self) -> List[float]:
+        """the latest policy step as a list of fixed length"""
+        latest = self._command_generator.latest_step if self._command_generator is not None else None
+        if latest is None:
+            return NO_STEP
+        missing = [float("nan")] * (N_LOGGED_INPUTS - len(latest.inputs))
+        return [latest.step, latest.state_time, *latest.joint_command, *latest.inputs, *missing]
 
     def save(self, path: os.PathLike):
         """write the recorded samples to a csv file"""
@@ -76,8 +121,8 @@ class OdomRecorder:
             print("no odometry recorded")
             return
         np.savetxt(path, np.array(self.rows), delimiter=",", comments="", fmt="%.6f",
-                   header="t,odom_x,odom_y,odom_z,qw,qx,qy,qz,vision_x,vision_y,vision_z,landing")
-        print(f"saved {len(self.rows)} odometry samples to {path}")
+                   header=",".join(LOG_COLUMNS))
+        print(f"saved {len(self.rows)} samples to {path}")
 
 
 def print_observations(observations: List[float]):
@@ -157,6 +202,7 @@ class OnnxCommandGenerator:
             self._land_session = ort.InferenceSession(land_policy_file_name)
             self._land_takes_obstacle = takes_obstacle(self._land_session)
         self._landing = False
+        self.latest_step = None  # PolicyStep, replaced as a whole because the state stream thread reads it
 
     @property
     def can_land(self) -> bool:
@@ -229,6 +275,8 @@ class OnnxCommandGenerator:
         proto = self.create_proto(reordered_output)
 
         # cache data for history and logging
+        self.latest_step = PolicyStep(
+            self._count, timestamp_to_sec(state.joint_states.acquisition_timestamp), input_list, reordered_output)
         self._last_action = output
         self._count += 1
         self._context.count += 1
