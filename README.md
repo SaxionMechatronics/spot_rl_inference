@@ -78,7 +78,8 @@ powers on, stands and scans for obstacles, then each step waits for **Enter**:
 1. Start the handstand policy.
 2. Land: the landing policy takes over from the next command on. Make sure the robot is balancing in the handstand
    first.
-3. Stand: once the robot has landed, the policy stream stops and Spot's own stand command takes over.
+3. Stand: once the robot has landed and squared up its feet, the policy stream stops and Spot's own stand command takes
+   over. Wait at least 3 s after step 2.
 4. Sit and power off.
 
 Ctrl-C at any point stops the stream, sits the robot and powers it off. The landing policy takes over within the same
@@ -90,7 +91,7 @@ before: Enter starts it, Enter stops it.
 
 | Directory | Inputs | Behaviour |
 |---|---|---|
-| `models/land_obstacle` | 47 | Avoids the nearest scanned obstacle. Lands behind-right when there is none. |
+| `models/land_obstacle` | 47 | Avoids the nearest scanned obstacle, then steps its feet back under the hips. Lands almost straight back when there is none. |
 | `models/land` | 45 | Ignores obstacles. Always lands behind-left. |
 
 The runtime picks the observation from the policy's input size. The obstacle policy gets the position of the obstacle

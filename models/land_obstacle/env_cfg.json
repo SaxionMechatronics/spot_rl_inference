@@ -1395,7 +1395,7 @@
     },
     "isaac_teleop": null,
     "export_io_descriptors": false,
-    "log_dir": "/home/kousheek/Dev/spot_rl_train-v3/logs/rsl_rl/spot_rl_land_obstacle_single/2026-12-15_08-53-48_from800_h30_turn",
+    "log_dir": "/home/kousheek/Dev/spot_rl_train-v3/logs/rsl_rl/spot_rl_land_obstacle_single/2026-12-16_10-14-51_square_from850",
     "video_recorders": [],
     "viewer": {
         "eye": [
@@ -1420,7 +1420,7 @@
     },
     "is_finite_horizon": false,
     "compute_final_obs": false,
-    "episode_length_s": 5.0,
+    "episode_length_s": 8.0,
     "rewards": {
         "pitch_reference": {
             "func": "spot_rl_train.tasks.manager_based.spot_rl_land.mdp.rewards:pitch_reference_exp",
@@ -1683,6 +1683,48 @@
             },
             "weight": -1.0
         },
+        "stance": {
+            "func": "spot_rl_train.tasks.manager_based.spot_rl_land_obstacle_single.mdp.single:stance_error_after",
+            "params": {
+                "time_s": 1.5,
+                "stance": [
+                    [
+                        0.3,
+                        0.17
+                    ],
+                    [
+                        0.3,
+                        -0.17
+                    ],
+                    [
+                        -0.3,
+                        0.17
+                    ],
+                    [
+                        -0.3,
+                        -0.17
+                    ]
+                ],
+                "asset_cfg": {
+                    "name": "robot",
+                    "joint_names": null,
+                    "joint_ids": null,
+                    "fixed_tendon_names": null,
+                    "fixed_tendon_ids": null,
+                    "body_names": [
+                        "fl_foot",
+                        "fr_foot",
+                        "hl_foot",
+                        "hr_foot"
+                    ],
+                    "body_ids": null,
+                    "object_collection_names": null,
+                    "object_collection_ids": null,
+                    "preserve_order": true
+                }
+            },
+            "weight": -3.0
+        },
         "turn": {
             "func": "spot_rl_train.tasks.manager_based.spot_rl_land_obstacle.mdp.terms:heading_change_beyond",
             "params": {
@@ -1772,7 +1814,7 @@
         "feet_down": {
             "func": "spot_rl_train.tasks.manager_based.spot_rl_land_obstacle.mdp.terms:feet_not_down_after",
             "params": {
-                "time_s": 3.5,
+                "time_s": 6.5,
                 "sensor_cfg": {
                     "name": "contact_forces",
                     "joint_names": null,
